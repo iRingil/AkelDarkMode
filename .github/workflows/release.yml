@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    branches: [releases]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  FB_VERSION: 1.10.1
+  FB_WIN64_SHA256: cd64d45ba9356c10d8a06230104a52af3e547e6da9710c8e232e8549f96c4264
+  FB_WIN32_SHA256: a3730a8b2b9f4236c81d897a1dc570243f6bc3158c427d51d8e20e6b037c6ffd
+  UPSTREAM_BASE: f786b1d
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install FreeBASIC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($arch in 'win64', 'win32') {
+            $zip = "$env:RUNNER_TEMP\fb-$arch.zip"
+            $url = "https://downloads.sourceforge.net/project/fbc/FreeBASIC-$env:FB_VERSION/Binaries-Windows/FreeBASIC-$env:FB_VERSION-$arch.zip"
+            Invoke-WebRequest $url -OutFile $zip -UserAgent 'Wget'
+            $want = if ($arch -eq 'win64') { $env:FB_WIN64_SHA256 } else { $env:FB_WIN32_SHA256 }
+            $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $want) { throw "FreeBASIC $arch checksum mismatch: $got" }
+            Expand-Archive $zip "$env:RUNNER_TEMP" -Force
+          }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($pair in @(@('x64', 'win64'), @('x86', 'win32'))) {
+            $out = "dist\$($pair[0])"
+            New-Item -ItemType Directory -Force $out | Out-Null
+            & "$env:RUNNER_TEMP\FreeBASIC-$env:FB_VERSION-$($pair[1])\fbc.exe" -dll -gen gcc -x "$out\AkelDarkMode.dll" AkelDarkMode.bas
+            if (-not (Test-Path "$out\AkelDarkMode.dll")) { throw "Build failed for $($pair[0])" }
+          }
+          Remove-Item dist\*\*.a
+          Copy-Item README.md dist\
+
+      - name: Package
+        id: pkg
+        shell: pwsh
+        run: |
+          $name = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "build-$($env:GITHUB_SHA.Substring(0, 7))" }
+          Compress-Archive dist\* "AkelDarkMode-$name.zip"
+          "zip=AkelDarkMode-$name.zip" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.pkg.outputs.zip }}
+          path: ${{ steps.pkg.outputs.zip }}
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $prev = git describe --tags --abbrev=0 "$env:GITHUB_REF_NAME^" 2>$null
+          if (-not $prev) { $prev = $env:UPSTREAM_BASE }
+          git log --reverse --format='- %s' "$prev..$env:GITHUB_REF_NAME" | Set-Content notes.md -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME '${{ steps.pkg.outputs.zip }}' --title $env:GITHUB_REF_NAME --notes-file notes.md

@@ -113,6 +113,7 @@ Function HandleDarkOwnerDrawMenuItem(ByVal hWnd As HWND, ByVal uMsg As UINT, ByV
 
   If nBgR >= 64 AndAlso nBgG >= 64 AndAlso nBgB >= 64 Then
     Dim As Boolean isSelected = ((origState And ODS_SELECTED) <> 0)
+    Dim As Boolean isDisabled = ((origState And (ODS_GRAYED Or ODS_DISABLED)) <> 0)
     Dim As DWORD targetBg = IIf(isSelected, g_clrMenuHot, g_clrBg)
     Dim As Integer tBgR = targetBg And 255
     Dim As Integer tFgR = IIf(isSelected, 255, 224)
@@ -273,6 +274,8 @@ Function HandleDarkOwnerDrawMenuItem(ByVal hWnd As HWND, ByVal uMsg As UINT, ByV
       For x As Integer = iconZoneEnd To w - 1
         Dim As DWORD c = pxPtr[rowOff + x] And &h00FFFFFF
         If c = bgPx Then
+          pxPtr[rowOff + x] = targetBg
+        ElseIf isDisabled AndAlso ((c Shr 16) And 255) > nBgR AndAlso ((c Shr 8) And 255) > nBgG AndAlso (c And 255) > nBgB Then
           pxPtr[rowOff + x] = targetBg
         Else
           Dim As Integer r = (c Shr 16) And 255

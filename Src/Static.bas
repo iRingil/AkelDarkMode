@@ -167,6 +167,86 @@ Function StaticSubclassProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam
   Return DefSubclassProc(hWnd, uMsg, wParam, lParam)
 End Function
 
+Function DisabledTextStaticSubclassProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPARAM, ByVal lParam As LPARAM, ByVal uIdSubclass As UINT_PTR, ByVal dwRefData As DWORD_PTR) As LRESULT
+  If uMsg = WM_NCDESTROY Then
+    RemoveWindowSubclass(hWnd, @DisabledTextStaticSubclassProc, uIdSubclass)
+    Return DefSubclassProc(hWnd, uMsg, wParam, lParam)
+  End If
+
+  If bDarkModeActive AndAlso uMsg = WM_PAINT AndAlso IsWindowEnabled(hWnd) = FALSE Then
+    Dim As PAINTSTRUCT ps
+    Dim As HDC hDC = BeginPaint(hWnd, @ps)
+    Dim As RECT rc
+    GetClientRect(hWnd, @rc)
+
+    Dim As HBRUSH hbrBg = Cast(HBRUSH, SendMessageW(GetParent(hWnd), WM_CTLCOLORSTATIC, Cast(WPARAM, hDC), Cast(LPARAM, hWnd)))
+    If hbrBg = NULL Then hbrBg = g_hbrDark
+    FillRect(hDC, @rc, hbrBg)
+
+    Dim As HFONT hFont = Cast(HFONT, SendMessageW(hWnd, WM_GETFONT, 0, 0))
+    Dim As HFONT oldFont = NULL
+    If hFont Then oldFont = Cast(HFONT, SelectObject(hDC, hFont))
+
+    Dim As Integer textLen = GetWindowTextLengthW(hWnd)
+    If textLen > 0 AndAlso textLen < 1024 Then
+      Dim As WChar textBuf(1024)
+      GetWindowTextW(hWnd, @textBuf(0), 1024)
+
+      SetBkMode(hDC, TRANSPARENT)
+      SetTextColor(hDC, &h777777)
+
+      Dim As DWORD format = DT_WORDBREAK Or DT_EXPANDTABS
+      Dim As LONG style = GetWindowLongW(hWnd, GWL_STYLE)
+      Dim As LONG typeMask = style And SS_TYPEMASK
+
+      If typeMask = SS_CENTER Then
+        format Or= DT_CENTER
+      ElseIf typeMask = SS_RIGHT Then
+        format Or= DT_RIGHT
+      Else
+        format Or= DT_LEFT
+      End If
+
+      If typeMask = SS_LEFTNOWORDWRAP OrElse typeMask = SS_SIMPLE Then
+        format And= Not DT_WORDBREAK
+        format Or= DT_SINGLELINE
+      End If
+
+      If (style And SS_CENTERIMAGE) = SS_CENTERIMAGE Then
+        format Or= DT_VCENTER Or DT_SINGLELINE
+      End If
+
+      If (style And SS_NOPREFIX) = SS_NOPREFIX Then
+        format Or= DT_NOPREFIX
+      End If
+
+      Select Case style And SS_ELLIPSISMASK
+        Case SS_ENDELLIPSIS
+          format Or= DT_END_ELLIPSIS
+        Case SS_PATHELLIPSIS
+          format Or= DT_PATH_ELLIPSIS
+        Case SS_WORDELLIPSIS
+          format Or= DT_WORD_ELLIPSIS
+      End Select
+
+      DrawTextW(hDC, @textBuf(0), -1, @rc, format)
+    End If
+
+    If oldFont Then SelectObject(hDC, oldFont)
+    EndPaint(hWnd, @ps)
+    Return 0
+  End If
+
+  If bDarkModeActive AndAlso uMsg = WM_ENABLE Then
+    SendMessageW(hWnd, WM_SETREDRAW, FALSE, 0)
+    Dim As LRESULT lRes = DefSubclassProc(hWnd, uMsg, wParam, lParam)
+    SendMessageW(hWnd, WM_SETREDRAW, TRUE, 0)
+    RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE Or RDW_UPDATENOW)
+    Return lRes
+  End If
+  Return DefSubclassProc(hWnd, uMsg, wParam, lParam)
+End Function
+
 Function ColorSwatchSubclassProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPARAM, ByVal lParam As LPARAM, ByVal uIdSubclass As UINT_PTR, ByVal dwRefData As DWORD_PTR) As LRESULT
   If uMsg = WM_NCDESTROY Then
     RemoveWindowSubclass(hWnd, @ColorSwatchSubclassProc, uIdSubclass)

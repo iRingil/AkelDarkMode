@@ -14,6 +14,95 @@ Function GetTabHandle(ByVal hWndMain As HWND) As HWND
   Return hFound
 End Function
 
+Sub DrawDarkTab(ByVal hWnd As HWND, ByVal hMemDC As HDC, ByVal hIL As Any Ptr, ByVal i As Integer, ByVal isSel As Boolean, ByVal rcClient As RECT)
+  Dim As RECT rcItem
+  SendMessageW(hWnd, TCM_GETITEMRECT, i, Cast(LPARAM, @rcItem))
+
+  Dim As Boolean isHover = (i = g_hoverTab)
+  Dim As RECT rcTab = rcItem
+  Dim As LONG style = GetWindowLongW(hWnd, GWL_STYLE)
+  If isSel AndAlso (style And TCS_BUTTONS) = 0 Then
+    rcTab.left -= 2
+    rcTab.right += 2
+    If (style And TCS_BOTTOM) <> 0 Then
+      rcTab.top = rcClient.top
+      rcTab.bottom += 2
+      If rcTab.bottom > rcClient.bottom Then rcTab.bottom = rcClient.bottom
+      rcItem.bottom = rcTab.bottom
+    Else
+      rcTab.top -= 2
+      If rcTab.top < rcClient.top Then rcTab.top = rcClient.top
+      rcTab.bottom = rcClient.bottom
+      rcItem.top = rcTab.top
+    End If
+  End If
+
+  Dim As COLORREF clrTabBg
+  Dim As COLORREF clrText
+
+  If isSel Then
+    clrTabBg = g_clrBtnBg
+    clrText = &hFFFFFF
+  ElseIf isHover Then
+    clrTabBg = g_clrBg
+    clrText = &hE0E0E0
+  Else
+    clrTabBg = g_clrTabInactive
+    clrText = &h999999
+  End If
+
+  Dim As HBRUSH hbrTab = CreateSolidBrush(clrTabBg)
+  FillRect(hMemDC, @rcTab, hbrTab)
+  DeleteObject(hbrTab)
+
+  Dim As HPEN hPenSep = CreatePen(PS_SOLID, 1, g_clrDividerSubtle)
+  Dim As HPEN oldPen = Cast(HPEN, SelectObject(hMemDC, hPenSep))
+  MoveToEx(hMemDC, rcTab.right - 1, rcTab.top, NULL)
+  LineTo(hMemDC, rcTab.right - 1, rcTab.bottom)
+  If isSel Then
+    MoveToEx(hMemDC, rcTab.left, rcTab.top, NULL)
+    LineTo(hMemDC, rcTab.left, rcTab.bottom)
+  End If
+  SelectObject(hMemDC, oldPen)
+  DeleteObject(hPenSep)
+
+  Dim As WChar textBuf(255)
+  textBuf(0) = 0
+  Dim As TCITEMW tci
+  tci.mask = TCIF_TEXT Or TCIF_IMAGE
+  tci.pszText = @textBuf(0)
+  tci.cchTextMax = 256
+  SendMessageW(hWnd, TCM_GETITEMW, i, Cast(LPARAM, @tci))
+
+  Dim As Boolean hasIcon = ((tci.mask And TCIF_IMAGE) <> 0 AndAlso tci.iImage >= 0 AndAlso hIL <> NULL)
+  Dim As Boolean hasText = (textBuf(0) <> 0)
+
+  If hasIcon Then
+    Dim As Integer iconX
+    If hasText Then
+      iconX = rcItem.left + 6
+    Else
+      iconX = rcItem.left + (rcItem.right - rcItem.left - 16) \ 2
+    End If
+    Dim As Integer iconY = rcItem.top + (rcItem.bottom - rcItem.top - 16) \ 2
+    If _ImageList_Draw <> NULL Then
+      _ImageList_Draw(hIL, tci.iImage, hMemDC, iconX, iconY, ILD_TRANSPARENT)
+    End If
+  End If
+
+  If hasText Then
+    Dim As RECT rcText = rcItem
+    If hasIcon Then
+      rcText.left += 26
+    Else
+      rcText.left += 6
+    End If
+    rcText.right -= 6
+    SetTextColor(hMemDC, clrText)
+    DrawTextW(hMemDC, @textBuf(0), -1, @rcText, DT_SINGLELINE Or DT_VCENTER Or DT_CENTER Or DT_END_ELLIPSIS)
+  End If
+End Sub
+
 Extern "windows"
 Function NewTabProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPARAM, ByVal lParam As LPARAM) As LRESULT
   If uMsg = WM_NCDESTROY Then
@@ -81,72 +170,7 @@ Function NewTabProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPAR
         SetBkMode(hMemDC, TRANSPARENT)
 
         For i As Integer = 0 To tabCount - 1
-          Dim As RECT rcItem
-          SendMessageW(hWnd, TCM_GETITEMRECT, i, Cast(LPARAM, @rcItem))
-
-          Dim As Boolean isSel = (i = curSel)
-          Dim As Boolean isHover = (i = g_hoverTab)
-
-          Dim As COLORREF clrTabBg
-          Dim As COLORREF clrText
-
-          If isSel Then
-            clrTabBg = g_clrBtnBg
-            clrText = &hFFFFFF
-          ElseIf isHover Then
-            clrTabBg = g_clrBg
-            clrText = &hE0E0E0
-          Else
-            clrTabBg = g_clrTabInactive
-            clrText = &h999999
-          End If
-
-          Dim As HBRUSH hbrTab = CreateSolidBrush(clrTabBg)
-          FillRect(hMemDC, @rcItem, hbrTab)
-          DeleteObject(hbrTab)
-
-          Dim As HPEN hPenSep = CreatePen(PS_SOLID, 1, g_clrDividerSubtle)
-          Dim As HPEN oldPen = Cast(HPEN, SelectObject(hMemDC, hPenSep))
-          MoveToEx(hMemDC, rcItem.right - 1, rcItem.top, NULL)
-          LineTo(hMemDC, rcItem.right - 1, rcItem.bottom)
-          SelectObject(hMemDC, oldPen)
-          DeleteObject(hPenSep)
-
-          Dim As WChar textBuf(255)
-          textBuf(0) = 0
-          Dim As TCITEMW tci
-          tci.mask = TCIF_TEXT Or TCIF_IMAGE
-          tci.pszText = @textBuf(0)
-          tci.cchTextMax = 256
-          SendMessageW(hWnd, TCM_GETITEMW, i, Cast(LPARAM, @tci))
-
-          Dim As Boolean hasIcon = ((tci.mask And TCIF_IMAGE) <> 0 AndAlso tci.iImage >= 0 AndAlso hIL <> NULL)
-          Dim As Boolean hasText = (textBuf(0) <> 0)
-
-          If hasIcon Then
-            Dim As Integer iconX
-            If hasText Then
-              iconX = rcItem.left + 6
-            Else
-              iconX = rcItem.left + (rcItem.right - rcItem.left - 16) \ 2
-            End If
-            Dim As Integer iconY = rcItem.top + (rcItem.bottom - rcItem.top - 16) \ 2
-            If _ImageList_Draw <> NULL Then
-              _ImageList_Draw(hIL, tci.iImage, hMemDC, iconX, iconY, ILD_TRANSPARENT)
-            End If
-          End If
-
-          If hasText Then
-            Dim As RECT rcText = rcItem
-            If hasIcon Then
-              rcText.left += 26
-            Else
-              rcText.left += 6
-            End If
-            rcText.right -= 6
-            SetTextColor(hMemDC, clrText)
-            DrawTextW(hMemDC, @textBuf(0), -1, @rcText, DT_SINGLELINE Or DT_VCENTER Or DT_CENTER Or DT_END_ELLIPSIS)
-          End If
+          If i <> curSel Then DrawDarkTab(hWnd, hMemDC, hIL, i, False, rcClient)
         Next i
 
         Dim As HPEN hPenBorder = CreatePen(PS_SOLID, 1, g_clrBg)
@@ -155,6 +179,10 @@ Function NewTabProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPAR
         LineTo(hMemDC, rcClient.right, rcClient.bottom - 1)
         SelectObject(hMemDC, oldPen2)
         DeleteObject(hPenBorder)
+
+        If curSel >= 0 AndAlso curSel < tabCount Then
+          DrawDarkTab(hWnd, hMemDC, hIL, curSel, True, rcClient)
+        End If
 
         If oldFont Then SelectObject(hMemDC, oldFont)
         BitBlt(hDC, 0, 0, rcClient.right, rcClient.bottom, hMemDC, 0, 0, SRCCOPY)

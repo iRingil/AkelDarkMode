@@ -105,14 +105,6 @@ Function NewTabProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPAR
           FillRect(hMemDC, @rcItem, hbrTab)
           DeleteObject(hbrTab)
 
-          If isSel Then
-            Dim As RECT rcTop = rcItem
-            rcTop.bottom = rcTop.top + 2
-            Dim As HBRUSH hbrAccent = CreateSolidBrush(&hD08000)
-            FillRect(hMemDC, @rcTop, hbrAccent)
-            DeleteObject(hbrAccent)
-          End If
-
           Dim As HPEN hPenSep = CreatePen(PS_SOLID, 1, g_clrDividerSubtle)
           Dim As HPEN oldPen = Cast(HPEN, SelectObject(hMemDC, hPenSep))
           MoveToEx(hMemDC, rcItem.right - 1, rcItem.top, NULL)

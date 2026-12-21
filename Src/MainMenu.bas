@@ -1,3 +1,4 @@
+Declare Sub HookDialogs()
 Declare Sub UnhookDialogs()
 
 Function GetAkelMainMenu(ByVal hWnd As HWND) As HMENU
@@ -165,6 +166,7 @@ Function NewMainProc(ByVal hWnd As HWND, ByVal uMsg As UINT, ByVal wParam As WPA
         EnsureDarkModeMenuInstalled(hWnd)
       End If
       HookToolbars(hWnd)
+      HookDialogs()
     End If
   End If
 
